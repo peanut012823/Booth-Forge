@@ -133,3 +133,19 @@ Uploaded artwork and freeform holder positions are currently kept in app memory 
 In **Design Your Strip**, choose **Portrait (2:3)** or **Landscape (3:2)** under Canvas Orientation. The exported PNG is rendered at 900 × 1350 px for portrait or 1350 × 900 px for landscape. Photo holders retain percentage-based positions when switching orientation, so you can rearrange them to fit the new canvas.
 
 To reuse a design, enter a template name and choose **Save layout**. Use **Load saved layout** to restore its orientation, photo-holder positions and sizes, caption, frame style, background artwork, and photo-frame overlay. Saved templates are stored locally in this Windows user profile using browser local storage; they do not sync to other computers. Large uploaded images can exceed the local storage limit, so use reasonably sized artwork files.
+
+
+## Recent usability upgrades
+
+- **Exact photo-holder sizing:** enter width and height percentages numerically as well as using the sliders.
+- **Phone webcam zoom:** use the zoom buttons or zoom slider in the booth preview; the crop is applied to captured photos as well as the preview. Keep the phone webcam page open and connected for the live feed.
+- **Separate layout designer window:** open the full-screen designer to arrange photo holders on a larger canvas, edit the event title, choose portrait or landscape, upload backgrounds and transparent frame overlays, and save reusable layouts. Changes sync back to the main BoothForge window while both windows are open.
+- **Second-monitor guest display:** BoothForge detects Windows displays and can open a fullscreen guest screen on a selected non-primary monitor. It can show the event title, session countdown/status, phone live preview, and the finished photo strip. Connect/enable the second monitor in Windows Display Settings first.
+
+The second-screen feature uses Electron's detected displays; it does not create a virtual Windows monitor if no physical or virtual display device is enabled.
+
+## Exact print canvas and photo downloads
+
+The layout canvas now accepts a custom physical width and height in inches plus an output DPI (150, 200, 300, or 600). The exported PNG pixel dimensions are calculated from inches × DPI, and the Windows print page uses the selected physical dimensions. Set the printer's paper size to the same dimensions in the Windows print dialog for a true-size result; printer margins and unsupported paper sizes can still affect the final output.
+
+After a session, the result panel offers the framed/composed PNG and each original raw capture separately. Use **Download raw photos** to save the individual unframed captures, or use the per-photo buttons to save one at a time.
