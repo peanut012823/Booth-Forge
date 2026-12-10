@@ -60,13 +60,14 @@ async function startLanServer() {
     }
     if (req.method === 'POST' && url.pathname === '/api/publish') {
       let body = ''; req.setEncoding('utf8');
-      req.on('data', chunk => { body += chunk; if (body.length > 32 * 1024 * 1024) req.destroy(); });
+      req.on('data', chunk => { body += chunk; if (body.length > 128 * 1024 * 1024) req.destroy(); });
       req.on('end', () => {
         try {
           const parsed = JSON.parse(body);
           if (typeof parsed.dataUrl !== 'string' || !parsed.dataUrl.startsWith('data:image/png;base64,')) return sendJson(res, 400, { error: 'Invalid photo.' });
+          const rawPhotos = Array.isArray(parsed.rawPhotos) ? parsed.rawPhotos.filter((photo) => typeof photo === 'string' && /^data:image\/png;base64,/.test(photo)).slice(0, 12) : [];
           const id = crypto.randomBytes(8).toString('hex');
-          sharedPhotos.set(id, parsed.dataUrl);
+          sharedPhotos.set(id, { framed: parsed.dataUrl, rawPhotos });
           sendJson(res, 200, { id, url: `https://${getLanAddress()}:${LAN_PORT}/guest/${id}` });
         } catch { sendJson(res, 400, { error: 'Invalid request.' }); }
       });
@@ -74,10 +75,13 @@ async function startLanServer() {
     }
     const guestMatch = url.pathname.match(/^\/guest\/([a-f0-9]+)$/);
     if (req.method === 'GET' && guestMatch) {
-      const dataUrl = sharedPhotos.get(guestMatch[1]);
-      if (!dataUrl) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('This photo link is unavailable.'); }
-      const image = dataUrl.replace(/^data:image\/png;base64,/, '');
-      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Your BoothForge photo</title><style>body{margin:0;background:#111118;color:#f5f3fa;font:16px system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}.card{max-width:560px;width:100%;text-align:center;background:#1c1b24;border:1px solid #383441;border-radius:22px;padding:20px;box-sizing:border-box}img{width:100%;height:auto;border-radius:12px;display:block;margin:16px 0}a{display:block;background:#a78bfa;color:#171320;text-decoration:none;font-weight:800;padding:14px;border-radius:12px}p{color:#bdb8c9;font-size:14px}</style></head><body><main class="card"><h1>Your photo is ready</h1><p>Save your BoothForge photo to your phone.</p><img alt="Your photo booth picture" src="data:image/png;base64,${image}"><a download="boothforge-photo.png" href="data:image/png;base64,${image}">Download photo</a><p>If the download doesn't start, long-press the photo and choose Save Image.</p></main></body></html>`;
+      const shared = sharedPhotos.get(guestMatch[1]);
+      if (!shared) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('This photo link is unavailable.'); }
+      const framed = typeof shared === 'string' ? shared : shared.framed;
+      const raw = typeof shared === 'string' ? [] : (shared.rawPhotos || []);
+      const framedImage = framed.replace(/^data:image\/png;base64,/, '');
+      const rawCards = raw.map((photo, index) => { const encoded = String(photo).replace(/^data:image\/png;base64,/, ''); return `<section><h2>Original photo ${index + 1}</h2><img alt="Original unframed photo ${index + 1}" src="data:image/png;base64,${encoded}"><a download="boothforge-raw-${index + 1}.png" href="data:image/png;base64,${encoded}">Download original ${index + 1}</a></section>`; }).join('');
+      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Your BoothForge photos</title><style>body{margin:0;background:#111118;color:#f5f3fa;font:16px system-ui;padding:20px;box-sizing:border-box}.card{max-width:650px;margin:0 auto;text-align:center;background:#1c1b24;border:1px solid #383441;border-radius:22px;padding:20px;box-sizing:border-box}img{width:100%;height:auto;border-radius:12px;display:block;margin:16px 0}a{display:block;background:#a78bfa;color:#171320;text-decoration:none;font-weight:800;padding:14px;border-radius:12px;margin:10px 0 24px}p{color:#bdb8c9;font-size:14px}section{border-top:1px solid #383441;padding-top:12px;margin-top:22px}h2{font-size:17px;text-align:left}</style></head><body><main class="card"><h1>Your BoothForge photos are ready</h1><p>Download your finished framed output and every original photo.</p><h2>Finished framed output</h2><img alt="Finished framed photo booth output" src="data:image/png;base64,${framedImage}"><a download="boothforge-framed.png" href="data:image/png;base64,${framedImage}">Download framed photo</a>${rawCards}<p>On some phones, long-press an image and choose Save Image if the download does not start.</p></main></body></html>`;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(html);
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found');
@@ -199,9 +203,10 @@ ipcMain.handle('booth:update-guest-display', async (_event, state) => { if (gues
 ipcMain.handle('booth:open-layout-designer', async () => { createLayoutDesigner(); return { success: true }; });
 
 ipcMain.handle('booth:get-network-info', async () => ({ phoneUrl: `https://${getLanAddress()}:${LAN_PORT}/phone`, ip: getLanAddress(), port: LAN_PORT }));
-ipcMain.handle('booth:publish-photo', async (_event, { dataUrl }) => {
+ipcMain.handle('booth:publish-photo', async (_event, { dataUrl, rawPhotos = [] }) => {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid photo data.');
+  const safeRawPhotos = Array.isArray(rawPhotos) ? rawPhotos.filter((photo) => typeof photo === 'string' && /^data:image\/png;base64,/.test(photo)).slice(0, 12) : [];
   const id = crypto.randomBytes(8).toString('hex');
-  sharedPhotos.set(id, dataUrl);
+  sharedPhotos.set(id, { framed: dataUrl, rawPhotos: safeRawPhotos });
   return { id, url: `https://${getLanAddress()}:${LAN_PORT}/guest/${id}` };
 });

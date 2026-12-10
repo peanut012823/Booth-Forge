@@ -149,3 +149,10 @@ The second-screen feature uses Electron's detected displays; it does not create 
 The layout canvas now accepts a custom physical width and height in inches plus an output DPI (150, 200, 300, or 600). The exported PNG pixel dimensions are calculated from inches × DPI, and the Windows print page uses the selected physical dimensions. Set the printer's paper size to the same dimensions in the Windows print dialog for a true-size result; printer margins and unsupported paper sizes can still affect the final output.
 
 After a session, the result panel offers the framed/composed PNG and each original raw capture separately. Use **Download raw photos** to save the individual unframed captures, or use the per-photo buttons to save one at a time.
+
+
+## Guest downloads and layout alignment
+
+- Guest QR links now show the finished framed booth output and each original/raw capture as separate downloads. Raw images are sent with the framed output to the local sharing server.
+- The layout designer includes optional 10% ruler/grid guides with center lines, plus **Auto-align holders**, which centers holders horizontally and spaces them evenly from top to bottom.
+- Frame styling now supports the existing Midnight, Champagne, Neon Pop, and Classic presets, a custom color picker, or **No preset color / transparent**. The no-color mode omits the built-in background, border, and caption styling so uploaded artwork and transparent frame overlays are not covered by the preset treatment.
