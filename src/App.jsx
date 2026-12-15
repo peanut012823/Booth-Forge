@@ -52,14 +52,15 @@ async function composeStrip(photos, frame, design = {}) {
   if (design.frameMode !== 'none') { ctx.fillStyle = frame.background; ctx.fillRect(0, 0, canvas.width, canvas.height); } else { ctx.clearRect(0, 0, canvas.width, canvas.height); }
   if (design.backgroundImage) {
     const bg = await loadImage(design.backgroundImage);
-    const scale = Math.max(canvas.width / bg.width, canvas.height / bg.height);
-    const bw = bg.width * scale, bh = bg.height * scale;
-    ctx.drawImage(bg, (canvas.width - bw) / 2, (canvas.height - bh) / 2, bw, bh);
-    ctx.fillStyle = 'rgba(10,8,15,0.08)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const rect = design.backgroundRect || { x: 0, y: 0, w: 100, h: 100 };
+    const bx = rect.x / 100 * canvas.width, by = rect.y / 100 * canvas.height;
+    const bw = rect.w / 100 * canvas.width, bh = rect.h / 100 * canvas.height;
+    ctx.drawImage(bg, bx, by, bw, bh);
   }
   if (design.frameMode !== 'none') { ctx.strokeStyle = frame.color; ctx.lineWidth = 12; ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24); }
   const images = await Promise.all(photos.map(loadImage));
   const overlay = design.photoFrame ? await loadImage(design.photoFrame) : null;
+  const frameOverlays = await Promise.all((design.frameOverlays || []).map(async (item) => ({ ...item, image: await loadImage(item.src) })));
   const holders = Array.isArray(design.holders) && design.holders.length ? design.holders : [
     { x: 12, y: 5, w: 76, h: 25 }, { x: 12, y: 36, w: 76, h: 25 }, { x: 12, y: 67, w: 76, h: 25 }
   ];
@@ -77,6 +78,13 @@ async function composeStrip(photos, frame, design = {}) {
     if (overlay) ctx.drawImage(overlay, x, y, w, h);
     ctx.restore();
     if (!overlay && design.frameMode !== 'none') { ctx.strokeStyle = frame.color; ctx.lineWidth = 6; ctx.strokeRect(x, y, w, h); }
+    frameOverlays.filter((item) => item.target === 'holder' && Number(item.holderId) === Number(holder.id)).forEach((item) => {
+      const fx = item.x / 100 * canvas.width, fy = item.y / 100 * canvas.height, fw = item.w / 100 * canvas.width, fh = item.h / 100 * canvas.height;
+      ctx.drawImage(item.image, fx, fy, fw, fh);
+    });
+  });
+  frameOverlays.filter((item) => item.target === 'whole').forEach((item) => {
+    ctx.drawImage(item.image, item.x / 100 * canvas.width, item.y / 100 * canvas.height, item.w / 100 * canvas.width, item.h / 100 * canvas.height);
   });
   if (design.frameMode !== 'none') { ctx.fillStyle = frame.color; ctx.textAlign = 'center'; ctx.font = 'bold 30px Arial'; ctx.fillText(design.caption || 'BOOTHFORGE', canvas.width / 2, canvas.height - 48); }
   return canvas.toDataURL('image/png');
@@ -118,10 +126,20 @@ export default function App() {
   const [selectedSavedLayout, setSelectedSavedLayout] = useState('');
   const [selectedHolderId, setSelectedHolderId] = useState(1);
   const [draggingHolder, setDraggingHolder] = useState(null);
+  const [draggingArtwork, setDraggingArtwork] = useState(null);
   const designCanvasRef = useRef(null);
   const dragOriginRef = useRef(null);
   const [backgroundImage, setBackgroundImage] = useState('');
+  const [backgroundRect, setBackgroundRect] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [photoFrameImage, setPhotoFrameImage] = useState('');
+  const [frameOverlays, setFrameOverlays] = useState([]);
+  const [selectedOverlayId, setSelectedOverlayId] = useState('');
+  const [layoutType, setLayoutType] = useState('single');
+  const [selectedSessionIds, setSelectedSessionIds] = useState([]);
+  const [sheetWidthIn, setSheetWidthIn] = useState(8.5);
+  const [sheetHeightIn, setSheetHeightIn] = useState(11);
+  const [sheetMarginIn, setSheetMarginIn] = useState(0.25);
+  const [sheetGapIn, setSheetGapIn] = useState(0.12);
   const sessionShotsRef = useRef(DEFAULT_SESSION_SHOTS);
   const designRef = useRef({});
   const frameRef = useRef(FRAMES[0]);
@@ -135,7 +153,7 @@ export default function App() {
   const [lastSaved, setLastSaved] = useState('');
   const [label, setLabel] = useState('BOOTHFORGE • PHOTO BOOTH');
   const [showSettings, setShowSettings] = useState(false);
-  const [gallery, setGallery] = useState([]);
+  const [gallery, setGallery] = useState(() => { try { return JSON.parse(localStorage.getItem('boothforge-sessions') || '[]'); } catch { return []; } });
   const [notice, setNotice] = useState('Ready for your next session.');
   const [phoneUrl, setPhoneUrl] = useState('');
   const [phoneFrame, setPhoneFrame] = useState('');
@@ -149,22 +167,22 @@ export default function App() {
   const [layoutDraftReady, setLayoutDraftReady] = useState(!isLayoutEditor);
   const presetFrame = FRAMES.find((f) => f.id === frameId) || FRAMES[0];
   const frame = frameMode === 'custom' ? { ...presetFrame, color: customFrameColor } : frameMode === 'none' ? { ...presetFrame, color: 'transparent', background: 'transparent' } : presetFrame;
-  useEffect(() => { sessionShotsRef.current = sessionShots; frameRef.current = frame; autoPrintRef.current = autoPrint; designRef.current = { holders, backgroundImage, photoFrame: photoFrameImage, caption: label, orientation, printWidthIn, printHeightIn, printDpi, frameMode, customFrameColor }; }, [sessionShots, holders, backgroundImage, photoFrameImage, label, frame, autoPrint, orientation, printWidthIn, printHeightIn, printDpi, frameMode, customFrameColor]);
+  useEffect(() => { sessionShotsRef.current = sessionShots; frameRef.current = frame; autoPrintRef.current = autoPrint; designRef.current = { holders, backgroundImage, backgroundRect, photoFrame: photoFrameImage, frameOverlays, caption: label, orientation, printWidthIn, printHeightIn, printDpi, frameMode, customFrameColor, frameId }; }, [sessionShots, holders, backgroundImage, backgroundRect, photoFrameImage, frameOverlays, label, frame, autoPrint, orientation, printWidthIn, printHeightIn, printDpi, frameMode, customFrameColor, frameId]);
 
   useEffect(() => {
     if (!isLayoutEditor) return;
-    try { const d = JSON.parse(localStorage.getItem('boothforge-layout-draft') || 'null'); if (d) { if (d.holders) { setHolders(d.holders); setSessionShots(d.holders.length); } if (d.orientation) setOrientation(d.orientation); if (d.printWidthIn) setPrintWidthIn(d.printWidthIn); if (d.printHeightIn) setPrintHeightIn(d.printHeightIn); if (d.printDpi) setPrintDpi(d.printDpi); if (d.layoutName !== undefined) setLayoutName(d.layoutName); if (d.backgroundImage !== undefined) setBackgroundImage(d.backgroundImage); if (d.photoFrameImage !== undefined) setPhotoFrameImage(d.photoFrameImage); if (d.caption !== undefined) setLabel(d.caption); if (d.frameId) setFrameId(d.frameId); if (d.frameMode) setFrameMode(d.frameMode); if (d.customFrameColor) setCustomFrameColor(d.customFrameColor); if (typeof d.showRulers === 'boolean') setShowRulers(d.showRulers); if (d.selectedHolderId) setSelectedHolderId(d.selectedHolderId); } } catch {} setLayoutDraftReady(true);
+    try { const d = JSON.parse(localStorage.getItem('boothforge-layout-draft') || 'null'); if (d) { if (d.holders) { setHolders(d.holders); setSessionShots(d.holders.length); } if (d.orientation) setOrientation(d.orientation); if (d.printWidthIn) setPrintWidthIn(d.printWidthIn); if (d.printHeightIn) setPrintHeightIn(d.printHeightIn); if (d.printDpi) setPrintDpi(d.printDpi); if (d.layoutName !== undefined) setLayoutName(d.layoutName); if (d.backgroundImage !== undefined) setBackgroundImage(d.backgroundImage); if (d.backgroundRect) setBackgroundRect(d.backgroundRect); if (d.frameOverlays) setFrameOverlays(d.frameOverlays); if (d.layoutType) setLayoutType(d.layoutType); if (d.photoFrameImage !== undefined) setPhotoFrameImage(d.photoFrameImage); if (d.caption !== undefined) setLabel(d.caption); if (d.frameId) setFrameId(d.frameId); if (d.frameMode) setFrameMode(d.frameMode); if (d.customFrameColor) setCustomFrameColor(d.customFrameColor); if (typeof d.showRulers === 'boolean') setShowRulers(d.showRulers); if (d.selectedHolderId) setSelectedHolderId(d.selectedHolderId); } } catch {} setLayoutDraftReady(true);
   }, [isLayoutEditor]);
 
   useEffect(() => {
-    if (isLayoutEditor && layoutDraftReady) { try { localStorage.setItem('boothforge-layout-draft', JSON.stringify({ holders, orientation, printWidthIn, printHeightIn, printDpi, layoutName, backgroundImage, photoFrameImage, caption: label, frameId, frameMode, customFrameColor, showRulers, selectedHolderId })); } catch {} }
+    if (isLayoutEditor && layoutDraftReady) { try { localStorage.setItem('boothforge-layout-draft', JSON.stringify({ holders, orientation, printWidthIn, printHeightIn, printDpi, layoutName, backgroundImage, backgroundRect, photoFrameImage, frameOverlays, layoutType, caption: label, frameId, frameMode, customFrameColor, showRulers, selectedHolderId })); } catch {} }
   }, [isLayoutEditor, layoutDraftReady, holders, orientation, layoutName, backgroundImage, photoFrameImage, label, frameId, frameMode, customFrameColor, showRulers, selectedHolderId]);
 
   useEffect(() => {
     if (isLayoutEditor || isGuestDisplay) return;
     const onStorage = (event) => {
       if (event.key === 'boothforge-layout-draft' && event.newValue) {
-        try { const d = JSON.parse(event.newValue); if (d.holders) setHolders(d.holders); if (d.orientation) setOrientation(d.orientation); if (d.printWidthIn) setPrintWidthIn(d.printWidthIn); if (d.printHeightIn) setPrintHeightIn(d.printHeightIn); if (d.printDpi) setPrintDpi(d.printDpi); if (d.layoutName !== undefined) setLayoutName(d.layoutName); if (d.backgroundImage !== undefined) setBackgroundImage(d.backgroundImage); if (d.photoFrameImage !== undefined) setPhotoFrameImage(d.photoFrameImage); if (d.caption !== undefined) setLabel(d.caption); if (d.frameId) setFrameId(d.frameId); if (d.frameMode) setFrameMode(d.frameMode); if (d.customFrameColor) setCustomFrameColor(d.customFrameColor); if (typeof d.showRulers === 'boolean') setShowRulers(d.showRulers); if (d.selectedHolderId) setSelectedHolderId(d.selectedHolderId); if (d.holders) setSessionShots(d.holders.length); } catch {}
+        try { const d = JSON.parse(event.newValue); if (d.holders) setHolders(d.holders); if (d.orientation) setOrientation(d.orientation); if (d.printWidthIn) setPrintWidthIn(d.printWidthIn); if (d.printHeightIn) setPrintHeightIn(d.printHeightIn); if (d.printDpi) setPrintDpi(d.printDpi); if (d.layoutName !== undefined) setLayoutName(d.layoutName); if (d.backgroundImage !== undefined) setBackgroundImage(d.backgroundImage); if (d.backgroundRect) setBackgroundRect(d.backgroundRect); if (d.frameOverlays) setFrameOverlays(d.frameOverlays); if (d.layoutType) setLayoutType(d.layoutType); if (d.photoFrameImage !== undefined) setPhotoFrameImage(d.photoFrameImage); if (d.caption !== undefined) setLabel(d.caption); if (d.frameId) setFrameId(d.frameId); if (d.frameMode) setFrameMode(d.frameMode); if (d.customFrameColor) setCustomFrameColor(d.customFrameColor); if (typeof d.showRulers === 'boolean') setShowRulers(d.showRulers); if (d.selectedHolderId) setSelectedHolderId(d.selectedHolderId); if (d.holders) setSessionShots(d.holders.length); } catch {}
       }
       if (event.key === 'boothforge-layouts' && event.newValue) { try { setSavedLayouts(JSON.parse(event.newValue)); } catch {} }
     };
@@ -176,6 +194,21 @@ export default function App() {
     if (isLayoutEditor || isGuestDisplay) return;
     window.boothAPI?.getDisplays?.().then((items) => { setAvailableDisplays(items || []); const external = (items || []).find((item) => !item.isPrimary); if (external) setGuestDisplayId(String(external.id)); }).catch(() => {});
   }, [isLayoutEditor, isGuestDisplay]);
+
+  const [archiveReady, setArchiveReady] = useState(false);
+  useEffect(() => {
+    if (isLayoutEditor || isGuestDisplay || !('indexedDB' in window)) { setArchiveReady(true); return; }
+    const request = indexedDB.open('boothforge-archive', 1);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('sessions')) request.result.createObjectStore('sessions', { keyPath: 'key' }); };
+    request.onsuccess = () => { const db = request.result; const get = db.transaction('sessions', 'readonly').objectStore('sessions').get('all'); get.onsuccess = () => { if (Array.isArray(get.result?.items) && get.result.items.length) setGallery(get.result.items); setArchiveReady(true); db.close(); }; get.onerror = () => { setArchiveReady(true); db.close(); }; };
+    request.onerror = () => setArchiveReady(true);
+  }, [isLayoutEditor, isGuestDisplay]);
+  useEffect(() => {
+    if (!archiveReady || isLayoutEditor || isGuestDisplay || !('indexedDB' in window)) return;
+    const request = indexedDB.open('boothforge-archive', 1);
+    request.onsuccess = () => { const db = request.result; const tx = db.transaction('sessions', 'readwrite'); tx.objectStore('sessions').put({ key: 'all', items: gallery }); tx.oncomplete = () => db.close(); tx.onerror = () => db.close(); };
+  }, [gallery, archiveReady, isLayoutEditor, isGuestDisplay]);
+
 
   useEffect(() => {
     if (isGuestDisplay) return;
@@ -202,6 +235,29 @@ export default function App() {
     window.addEventListener('pointerup', onUp);
     return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
   }, [draggingHolder]);
+
+  useEffect(() => {
+    if (!draggingArtwork) return;
+    const onMove = (event) => {
+      const canvas = designCanvasRef.current, origin = dragOriginRef.current;
+      if (!canvas || !origin) return;
+      const rect = canvas.getBoundingClientRect();
+      const dx = (event.clientX - origin.clientX) / rect.width * 100;
+      const dy = (event.clientY - origin.clientY) / rect.height * 100;
+      if (draggingArtwork.kind === 'background') setBackgroundRect((r) => draggingArtwork.mode === 'resize' ? { ...r, w: Math.max(1, origin.w + dx), h: Math.max(1, origin.h + dy) } : { ...r, x: Math.max(-100, Math.min(200, origin.x + dx)), y: Math.max(-100, Math.min(200, origin.y + dy)) });
+      else setFrameOverlays((items) => items.map((item) => item.id === draggingArtwork.id ? (draggingArtwork.mode === 'resize' ? { ...item, w: Math.max(1, origin.w + dx), h: Math.max(1, origin.h + dy) } : { ...item, x: Math.max(-100, Math.min(200, origin.x + dx)), y: Math.max(-100, Math.min(200, origin.y + dy)) }) : item));
+    };
+    const onUp = () => { setDraggingArtwork(null); dragOriginRef.current = null; };
+    window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+  }, [draggingArtwork]);
+  const startArtworkDrag = (event, kind, item = null, mode = 'move') => {
+    event.preventDefault(); event.stopPropagation();
+    if (kind === 'overlay' && item) setSelectedOverlayId(item.id);
+    const rect = item || backgroundRect;
+    setDraggingArtwork({ kind, id: item?.id, mode });
+    dragOriginRef.current = { clientX: event.clientX, clientY: event.clientY, x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+  };
 
   const addPhotoHolder = () => {
     if (holders.length >= 12) { setNotice('A custom strip can have up to 12 photo holders.'); return; }
@@ -235,7 +291,7 @@ export default function App() {
 
   const saveCustomLayout = () => {
     const name = layoutName.trim() || `Custom layout ${savedLayouts.length + 1}`;
-    const entry = { id: `${Date.now()}`, name, orientation, printWidthIn, printHeightIn, printDpi, holders, backgroundImage, photoFrameImage, caption: label, frameId, frameMode, customFrameColor, showRulers };
+    const entry = { id: `${Date.now()}`, name, orientation, printWidthIn, printHeightIn, printDpi, holders, backgroundImage, backgroundRect, photoFrameImage, frameOverlays, layoutType, caption: label, frameId, frameMode, customFrameColor, showRulers };
     const next = [...savedLayouts.filter((item) => item.name.toLowerCase() !== name.toLowerCase()), entry];
     setSavedLayouts(next); setSelectedSavedLayout(entry.id);
     try { localStorage.setItem('boothforge-layouts', JSON.stringify(next)); setNotice(`Saved “${name}” as a reusable layout.`); }
@@ -245,7 +301,7 @@ export default function App() {
     const entry = savedLayouts.find((item) => item.id === id);
     if (!entry) return;
     setLayoutName(entry.name); setOrientation(entry.orientation || 'portrait'); setPrintWidthIn(entry.printWidthIn || 4); setPrintHeightIn(entry.printHeightIn || 6); setPrintDpi(entry.printDpi || 300); setHolders(entry.holders || DEFAULT_HOLDERS);
-    setBackgroundImage(entry.backgroundImage || ''); setPhotoFrameImage(entry.photoFrameImage || ''); setLabel(entry.caption || '');
+    setBackgroundImage(entry.backgroundImage || ''); setBackgroundRect(entry.backgroundRect || { x: 0, y: 0, w: 100, h: 100 }); setPhotoFrameImage(entry.photoFrameImage || ''); setFrameOverlays(entry.frameOverlays || []); setLayoutType(entry.layoutType || 'single'); setLabel(entry.caption || '');
     setFrameId(entry.frameId || 'midnight'); setFrameMode(entry.frameMode || 'preset'); setCustomFrameColor(entry.customFrameColor || '#a78bfa'); setShowRulers(entry.showRulers ?? true); setSessionShots((entry.holders || DEFAULT_HOLDERS).length);
     setSelectedHolderId((entry.holders || DEFAULT_HOLDERS)[0]?.id || 1); setSelectedSavedLayout(id);
     setNotice(`Loaded “${entry.name}”. You can edit it and save your changes.`);
@@ -311,7 +367,7 @@ export default function App() {
         setRawPhotos(next.slice(0, sessionShotsRef.current));
         setShots([]);
         composeStrip(next.slice(0, sessionShotsRef.current), frameRef.current, designRef.current).then((strip) => {
-          setResult(strip); setGallery((items) => [{ id: Date.now(), image: strip, rawPhotos: next.slice(0, sessionShotsRef.current), date: new Date().toLocaleString() }, ...items].slice(0, 12));
+          setResult(strip); setGallery((items) => [{ id: Date.now(), image: strip, rawPhotos: next.slice(0, sessionShotsRef.current), design: { ...designRef.current }, date: new Date().toLocaleString() }, ...items].slice(0, 100));
           setNotice(autoPrintRef.current ? 'Phone photos received. Opening print dialog…' : 'Phone photos received. Save or print the finished strip.');
           if (autoPrintRef.current) printPhoto(strip);
         }).catch((error) => setNotice(`Could not compose phone photos: ${error.message}`));
@@ -367,7 +423,7 @@ export default function App() {
           setNotice(`Photo ${shotIndex + 1} captured. Get ready for photo ${shotIndex + 2}.`);
           timerRef.current = setTimeout(() => takeShot(shotIndex + 1, next), 650);
         } else {
-          composeStrip(next, frame, { holders, backgroundImage, photoFrame: photoFrameImage, caption: label, orientation, printWidthIn, printHeightIn, printDpi, frameMode }).then((strip) => { setResult(strip); setRawPhotos(rawShotBufferRef.current); setGallery((prev) => [{ id: Date.now(), image: strip, rawPhotos: rawShotBufferRef.current, date: new Date().toLocaleString() }, ...prev].slice(0, 12));
+          composeStrip(next, frame, { holders, backgroundImage, backgroundRect, photoFrame: photoFrameImage, frameOverlays, caption: label, orientation, printWidthIn, printHeightIn, printDpi, frameMode }).then((strip) => { setResult(strip); setRawPhotos(rawShotBufferRef.current); setGallery((prev) => [{ id: Date.now(), image: strip, rawPhotos: rawShotBufferRef.current, design: { ...designRef.current }, date: new Date().toLocaleString() }, ...prev].slice(0, 100));
           setCapturing(false); setNotice(autoPrint ? 'Session complete. Opening print dialog…' : 'Session complete. Save or print your photo strip.');
             if (autoPrint) printPhoto(strip);
           }).catch((error) => { setCapturing(false); setNotice(`Could not compose strip: ${error.message}`); });
@@ -410,7 +466,7 @@ export default function App() {
   };
 
   const openLayoutDesigner = () => {
-    const draft = { holders, orientation, printWidthIn, printHeightIn, printDpi, layoutName, backgroundImage, photoFrameImage, caption: label, frameId, frameMode, customFrameColor, showRulers, selectedHolderId };
+    const draft = { holders, orientation, printWidthIn, printHeightIn, printDpi, layoutName, backgroundImage, backgroundRect, photoFrameImage, frameOverlays, layoutType, caption: label, frameId, frameMode, customFrameColor, showRulers, selectedHolderId };
     try { localStorage.setItem('boothforge-layout-draft', JSON.stringify(draft)); } catch {}
     if (window.boothAPI?.openLayoutDesigner) window.boothAPI.openLayoutDesigner(); else window.open(`${window.location.origin}${window.location.pathname}?layout-editor=1`, '_blank');
   };
@@ -426,8 +482,146 @@ export default function App() {
     } else { setNotice('Printing is available in the installed Electron app.'); }
   };
 
+  const getLayoutSnapshot = (layoutId = selectedSavedLayout) => {
+    const saved = savedLayouts.find((item) => item.id === layoutId);
+    return saved || { layoutType, orientation, printWidthIn, printHeightIn, printDpi, holders, backgroundImage, backgroundRect, photoFrame: photoFrameImage, frameOverlays, caption: label, frameId, frameMode, customFrameColor };
+  };
+  const reRenderSession = async (session, layoutId = selectedSavedLayout) => {
+    if (!session?.rawPhotos?.length) { setNotice('This older session has no original photos available to re-render.'); return null; }
+    const design = getLayoutSnapshot(layoutId);
+    const chosenFrame = FRAMES.find((item) => item.id === (design.frameId || frameId)) || frame;
+    const rendered = await composeStrip(session.rawPhotos, chosenFrame, { ...design, photoFrame: design.photoFrame ?? design.photoFrameImage });
+    setGallery((items) => items.map((item) => item.id === session.id ? { ...item, image: rendered, appliedLayoutId: layoutId || null } : item));
+    return { image: rendered, widthIn: design.printWidthIn || printWidthIn, heightIn: design.printHeightIn || printHeightIn };
+  };
+  const toggleSessionSelection = (id) => setSelectedSessionIds((items) => items.includes(id) ? items.filter((value) => value !== id) : [...items, id]);
+  const printBulkSheet = async () => {
+    const selected = gallery.filter((item) => selectedSessionIds.includes(item.id));
+    if (!selected.length) { setNotice('Select at least one session for bulk printing.'); return; }
+    const design = getLayoutSnapshot();
+    const printable = [];
+    for (const session of selected) {
+      try {
+        const rendered = await reRenderSession(session, selectedSavedLayout);
+        if (rendered) printable.push(rendered.image);
+      } catch (error) { setNotice(`Could not prepare session ${session.id}: ${error.message}`); return; }
+    }
+    if (!printable.length) return;
+    const dpi = 180;
+    const sheet = document.createElement('canvas'); sheet.width = Math.round(sheetWidthIn * dpi); sheet.height = Math.round(sheetHeightIn * dpi);
+    const ctx = sheet.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sheet.width, sheet.height);
+    const margin = sheetMarginIn * dpi, gap = sheetGapIn * dpi;
+    const ratio = (design.printWidthIn || 4) / (design.printHeightIn || 6);
+    const usableW = sheet.width - 2 * margin, usableH = sheet.height - 2 * margin;
+    let cols = 1, rows = printable.length, bestScale = 0;
+    for (let candidate = 1; candidate <= printable.length; candidate++) {
+      const candidateRows = Math.ceil(printable.length / candidate);
+      const candidateW = (usableW - gap * (candidate - 1)) / candidate;
+      const candidateH = (usableH - gap * (candidateRows - 1)) / candidateRows;
+      const scale = Math.min(candidateW / ratio, candidateH);
+      if (scale > bestScale) { bestScale = scale; cols = candidate; rows = candidateRows; }
+    }
+    const cellW = (usableW - gap * (cols - 1)) / cols, cellH = (usableH - gap * (rows - 1)) / rows;
+    for (let i = 0; i < printable.length; i++) {
+      const img = await loadImage(printable[i]);
+      const w = Math.min(cellW, cellH * ratio), h = w / ratio;
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = margin + col * (cellW + gap) + (cellW - w) / 2;
+      const y = margin + row * (cellH + gap) + (cellH - h) / 2;
+      ctx.drawImage(img, x, y, w, h);
+    }
+    const sheetData = sheet.toDataURL('image/png');
+    if (window.boothAPI?.printPhoto) {
+      const response = await window.boothAPI.printPhoto({ dataUrl: sheetData, widthIn: sheetWidthIn, heightIn: sheetHeightIn });
+      setNotice(response.success ? `Bulk sheet sent to printer (${printable.length} sessions).` : `Bulk print failed: ${response.failureReason || 'Unknown error'}`);
+    } else setNotice('Bulk printing is available in the installed desktop app.');
+  };
+  const addFrameOverlay = (file) => {
+    if (!file) return;
+    readImageFile(file, (src) => { const id = `overlay-${Date.now()}`; const item = { id, name: file.name, src, target: 'whole', x: 0, y: 0, w: 100, h: 100, holderId: holders[0]?.id || 1 }; setFrameOverlays((items) => [...items, item]); setSelectedOverlayId(id); });
+  };
+  const updateOverlay = (key, value) => setFrameOverlays((items) => items.map((item) => {
+    if (item.id !== selectedOverlayId) return item;
+    const next = { ...item, [key]: value };
+    if ((key === 'target' && value === 'holder') || key === 'holderId') {
+      const holder = holders.find((h) => h.id === (key === 'holderId' ? Number(value) : Number(item.holderId))) || holders[0];
+      if (holder) Object.assign(next, { holderId: holder.id, x: holder.x, y: holder.y, w: holder.w, h: holder.h });
+    }
+    return next;
+  }));
+  const selectedOverlay = frameOverlays.find((item) => item.id === selectedOverlayId);
+
+  const getLayoutSnapshot = (layoutId = selectedSavedLayout) => {
+    const saved = savedLayouts.find((item) => item.id === layoutId);
+    return saved || { layoutType, orientation, printWidthIn, printHeightIn, printDpi, holders, backgroundImage, backgroundRect, photoFrame: photoFrameImage, frameOverlays, caption: label, frameId, frameMode, customFrameColor };
+  };
+  const reRenderSession = async (session, layoutId = selectedSavedLayout) => {
+    if (!session?.rawPhotos?.length) { setNotice('This older session has no original photos available to re-render.'); return null; }
+    const design = getLayoutSnapshot(layoutId);
+    const chosenFrame = FRAMES.find((item) => item.id === (design.frameId || frameId)) || frame;
+    const rendered = await composeStrip(session.rawPhotos, chosenFrame, { ...design, photoFrame: design.photoFrame ?? design.photoFrameImage });
+    setGallery((items) => items.map((item) => item.id === session.id ? { ...item, image: rendered, appliedLayoutId: layoutId || null } : item));
+    return { image: rendered, widthIn: design.printWidthIn || printWidthIn, heightIn: design.printHeightIn || printHeightIn };
+  };
+  const toggleSessionSelection = (id) => setSelectedSessionIds((items) => items.includes(id) ? items.filter((value) => value !== id) : [...items, id]);
+  const printBulkSheet = async () => {
+    const selected = gallery.filter((item) => selectedSessionIds.includes(item.id));
+    if (!selected.length) { setNotice('Select at least one session for bulk printing.'); return; }
+    const design = getLayoutSnapshot();
+    const printable = [];
+    for (const session of selected) {
+      try {
+        const rendered = await reRenderSession(session, selectedSavedLayout);
+        if (rendered) printable.push(rendered.image);
+      } catch (error) { setNotice(`Could not prepare session ${session.id}: ${error.message}`); return; }
+    }
+    if (!printable.length) return;
+    const dpi = 180;
+    const sheet = document.createElement('canvas'); sheet.width = Math.round(sheetWidthIn * dpi); sheet.height = Math.round(sheetHeightIn * dpi);
+    const ctx = sheet.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sheet.width, sheet.height);
+    const margin = sheetMarginIn * dpi, gap = sheetGapIn * dpi;
+    const ratio = (design.printWidthIn || 4) / (design.printHeightIn || 6);
+    const usableW = sheet.width - 2 * margin, usableH = sheet.height - 2 * margin;
+    let cols = 1, rows = printable.length, bestScale = 0;
+    for (let candidate = 1; candidate <= printable.length; candidate++) {
+      const candidateRows = Math.ceil(printable.length / candidate);
+      const candidateW = (usableW - gap * (candidate - 1)) / candidate;
+      const candidateH = (usableH - gap * (candidateRows - 1)) / candidateRows;
+      const scale = Math.min(candidateW / ratio, candidateH);
+      if (scale > bestScale) { bestScale = scale; cols = candidate; rows = candidateRows; }
+    }
+    const cellW = (usableW - gap * (cols - 1)) / cols, cellH = (usableH - gap * (rows - 1)) / rows;
+    for (let i = 0; i < printable.length; i++) {
+      const img = await loadImage(printable[i]);
+      const w = Math.min(cellW, cellH * ratio), h = w / ratio;
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = margin + col * (cellW + gap) + (cellW - w) / 2;
+      const y = margin + row * (cellH + gap) + (cellH - h) / 2;
+      ctx.drawImage(img, x, y, w, h);
+    }
+    const sheetData = sheet.toDataURL('image/png');
+    if (window.boothAPI?.printPhoto) {
+      const response = await window.boothAPI.printPhoto({ dataUrl: sheetData, widthIn: sheetWidthIn, heightIn: sheetHeightIn });
+      setNotice(response.success ? `Bulk sheet sent to printer (${printable.length} sessions).` : `Bulk print failed: ${response.failureReason || 'Unknown error'}`);
+    } else setNotice('Bulk printing is available in the installed desktop app.');
+  };
+  const addFrameOverlay = (file) => {
+    if (!file) return;
+    readImageFile(file, (src) => { const id = `overlay-${Date.now()}`; const item = { id, name: file.name, src, target: 'whole', x: 0, y: 0, w: 100, h: 100, holderId: holders[0]?.id || 1 }; setFrameOverlays((items) => [...items, item]); setSelectedOverlayId(id); });
+  };
+  const updateOverlay = (key, value) => setFrameOverlays((items) => items.map((item) => {
+    if (item.id !== selectedOverlayId) return item;
+    const next = { ...item, [key]: value };
+    if ((key === 'target' && value === 'holder') || key === 'holderId') {
+      const holder = holders.find((h) => h.id === (key === 'holderId' ? Number(value) : Number(item.holderId))) || holders[0];
+      if (holder) Object.assign(next, { holderId: holder.id, x: holder.x, y: holder.y, w: holder.w, h: holder.h });
+    }
+    return next;
+  }));
+  const selectedOverlay = frameOverlays.find((item) => item.id === selectedOverlayId);
+
   if (isGuestDisplay) return <GuestDisplay />;
-  if (isLayoutEditor) return <div className="layout-window-shell"><header className="layout-window-top"><div><div className="eyebrow">BOOTHFORGE STUDIO</div><h1>Full-screen event layout designer</h1><p>Design the event strip at a larger scale. Changes sync back to the main booth window.</p></div><button className="primary-button" onClick={() => window.close()}><Check size={15}/> Done designing</button></header><div className="layout-window-grid"><section className="panel layout-window-settings"><div className="panel-heading"><div><div className="eyebrow">CANVAS</div><h2>Event layout</h2></div><Maximize2 size={17}/></div><label className="field-label" htmlFor="layout-name-window">LAYOUT TEMPLATE NAME</label><input id="layout-name-window" className="text-input" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Wedding / birthday event"/><div className="canvas-setup-row"><div className="canvas-orientation"><label className="field-label" htmlFor="orientation-window">CANVAS ORIENTATION</label><select id="orientation-window" className="text-input" value={orientation} onChange={(event) => changeOrientation(event.target.value)}><option value="portrait">Portrait · 900 × 1350</option><option value="landscape">Landscape · 1350 × 900</option></select></div><div className="canvas-size-note">{Math.round(printWidthIn * printDpi)} × {Math.round(printHeightIn * printDpi)} px · {printWidthIn} × {printHeightIn} in · {printDpi} DPI</div></div><div className="print-dimensions"><label>PRINT WIDTH (IN)<input type="number" min="1" max="24" step="0.1" value={printWidthIn} onChange={(e) => setPrintWidthIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>PRINT HEIGHT (IN)<input type="number" min="1" max="24" step="0.1" value={printHeightIn} onChange={(e) => setPrintHeightIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>OUTPUT DPI<select value={printDpi} onChange={(e) => setPrintDpi(Number(e.target.value))}><option value="150">150</option><option value="200">200</option><option value="300">300</option><option value="600">600</option></select></label></div><label className="field-label" htmlFor="event-caption-window">EVENT TITLE / CAPTION</label><input id="event-caption-window" className="text-input" value={label} maxLength={42} onChange={(event) => setLabel(event.target.value)} placeholder="Your event name"/><label className="field-label">FRAME STYLE</label><select className="text-input" value={frameMode} onChange={(e) => setFrameMode(e.target.value)}><option value="preset">Selected preset style</option><option value="custom">Custom color</option><option value="none">No preset color / transparent</option></select>{frameMode === 'custom' && <input aria-label="Custom frame color" type="color" value={customFrameColor} onChange={(e) => setCustomFrameColor(e.target.value)}/>}<div className="saved-layout-tools"><label className="field-label" htmlFor="layout-name-save-window">SAVE AS REUSABLE TEMPLATE</label><div className="saved-layout-name-row"><input id="layout-name-save-window" className="text-input" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="My event layout"/><button className="upload-button" onClick={saveCustomLayout}>Save layout</button></div><div className="saved-layout-load-row"><select className="text-input" value={selectedSavedLayout} onChange={(event) => loadCustomLayout(event.target.value)}><option value="">Load saved layout…</option>{savedLayouts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.orientation || 'portrait'}</option>)}</select><button className="clear-design" disabled={!selectedSavedLayout} onClick={deleteCustomLayout}><Trash2 size={14}/></button></div></div><div className="upload-designs"><div className="upload-design-row"><div><strong>Background artwork</strong><small>{backgroundImage ? 'Custom background loaded' : 'Upload background image'}</small></div><label className="upload-button" htmlFor="background-upload-window">{backgroundImage ? 'Change' : 'Upload'}<input id="background-upload-window" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setBackgroundImage)}/></label>{backgroundImage && <button className="clear-design" onClick={() => setBackgroundImage('')}><X size={14}/></button>}</div><div className="upload-design-row"><div><strong>Transparent photo frame</strong><small>{photoFrameImage ? 'Frame loaded' : 'Upload transparent PNG overlay'}</small></div><label className="upload-button" htmlFor="frame-upload-window">{photoFrameImage ? 'Change' : 'Upload'}<input id="frame-upload-window" type="file" accept="image/png,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setPhotoFrameImage)}/></label>{photoFrameImage && <button className="clear-design" onClick={() => setPhotoFrameImage('')}><X size={14}/></button>}</div></div><div className="designer-actions"><button className="upload-button" onClick={addPhotoHolder}>＋ Add holder</button><button className="upload-button" onClick={saveCustomLayout}>Save layout</button></div></section><section className="panel layout-window-canvas-panel"><div className="panel-heading"><div><div className="eyebrow">LIVE PREVIEW</div><h2>Arrange photo holders</h2></div><span className="session-pill">{holders.length} HOLDERS</span></div><div className="designer-actions guide-actions"><label className="guide-toggle"><input type="checkbox" checked={showRulers} onChange={(e) => setShowRulers(e.target.checked)}/> Show ruler / center guides</label><button className="upload-button" onClick={autoAlignHolders}>Auto-align holders</button></div><div className="layout-window-canvas-stage"><div className={`layout-editor layout-editor-large ${showRulers ? 'show-guides' : ''}`} ref={designCanvasRef} style={{ aspectRatio: `${printWidthIn} / ${printHeightIn}`, width: printWidthIn >= printHeightIn ? 'min(82vw, 95vh)' : 'min(40vh, 42vw)', maxWidth: '100%', backgroundColor: frameMode === 'none' ? 'transparent' : frame.background, backgroundImage: backgroundImage ? `url(${backgroundImage})` : 'none', '--holder-color': frame.color, '--guide-color': customFrameColor }}>{holders.map((holder, index) => <button key={holder.id} className={`layout-holder ${selectedHolderId === holder.id ? 'selected' : ''}`} style={{ left: `${holder.x}%`, top: `${holder.y}%`, width: `${holder.w}%`, height: `${holder.h}%`, '--holder-color': frameMode === 'none' ? customFrameColor : frame.color }} onPointerDown={(event) => startHolderDrag(event, holder)} title={`Drag photo holder ${index + 1}`}><span>{index + 1}</span><small>PHOTO</small></button>)}<div className="layout-caption-preview">{label || 'EVENT CAPTION'}</div></div></div><div className="layout-window-dimensions"><div><label className="field-label" htmlFor="holder-width-window">SELECTED HOLDER WIDTH (%)</label><input id="holder-width-window" type="number" min="12" max="100" value={Math.round(holders.find((item) => item.id === selectedHolderId)?.w || 60)} onChange={(event) => updateSelectedHolder('w', Math.max(12, Math.min(100, Number(event.target.value) || 12)))}/><input type="range" min="12" max="100" value={holders.find((item) => item.id === selectedHolderId)?.w || 60} onChange={(event) => updateSelectedHolder('w', Number(event.target.value))}/></div><div><label className="field-label" htmlFor="holder-height-window">SELECTED HOLDER HEIGHT (%)</label><input id="holder-height-window" type="number" min="8" max="55" value={Math.round(holders.find((item) => item.id === selectedHolderId)?.h || 20)} onChange={(event) => updateSelectedHolder('h', Math.max(8, Math.min(55, Number(event.target.value) || 8)))}/><input type="range" min="8" max="55" value={holders.find((item) => item.id === selectedHolderId)?.h || 20} onChange={(event) => updateSelectedHolder('h', Number(event.target.value))}/></div><button className="clear-design" onClick={removePhotoHolder} title="Remove selected holder"><Trash2 size={15}/></button></div><p className="design-help">Drag a holder to position it. Enter exact width and height percentages or use the sliders. Your changes update the main window automatically.</p></section></div></div>;
+  if (isLayoutEditor) return <div className="layout-window-shell"><header className="layout-window-top"><div><div className="eyebrow">BOOTHFORGE STUDIO</div><h1>Full-screen event layout designer</h1><p>Design the event strip at a larger scale. Changes sync back to the main booth window.</p></div><button className="primary-button" onClick={() => window.close()}><Check size={15}/> Done designing</button></header><div className="layout-window-grid"><section className="panel layout-window-settings"><div className="panel-heading"><div><div className="eyebrow">CANVAS</div><h2>Event layout</h2></div><Maximize2 size={17}/></div><label className="field-label" htmlFor="layout-type-window">LAYOUT TYPE</label><select id="layout-type-window" className="text-input" value={layoutType} onChange={(e) => setLayoutType(e.target.value)}><option value="single">Single-frame layout</option><option value="multi">Multi-frame layout</option></select><label className="field-label" htmlFor="layout-name-window">LAYOUT TEMPLATE NAME</label><input id="layout-name-window" className="text-input" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Wedding / birthday event"/><div className="canvas-setup-row"><div className="canvas-orientation"><label className="field-label" htmlFor="orientation-window">CANVAS ORIENTATION</label><select id="orientation-window" className="text-input" value={orientation} onChange={(event) => changeOrientation(event.target.value)}><option value="portrait">Portrait · 900 × 1350</option><option value="landscape">Landscape · 1350 × 900</option></select></div><div className="canvas-size-note">{Math.round(printWidthIn * printDpi)} × {Math.round(printHeightIn * printDpi)} px · {printWidthIn} × {printHeightIn} in · {printDpi} DPI</div></div><div className="print-dimensions"><label>PRINT WIDTH (IN)<input type="number" min="1" max="24" step="0.1" value={printWidthIn} onChange={(e) => setPrintWidthIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>PRINT HEIGHT (IN)<input type="number" min="1" max="24" step="0.1" value={printHeightIn} onChange={(e) => setPrintHeightIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>OUTPUT DPI<select value={printDpi} onChange={(e) => setPrintDpi(Number(e.target.value))}><option value="150">150</option><option value="200">200</option><option value="300">300</option><option value="600">600</option></select></label></div><label className="field-label" htmlFor="event-caption-window">EVENT TITLE / CAPTION</label><input id="event-caption-window" className="text-input" value={label} maxLength={42} onChange={(event) => setLabel(event.target.value)} placeholder="Your event name"/><label className="field-label">FRAME STYLE</label><select className="text-input" value={frameMode} onChange={(e) => setFrameMode(e.target.value)}><option value="preset">Selected preset style</option><option value="custom">Custom color</option><option value="none">No preset color / transparent</option></select>{frameMode === 'custom' && <input aria-label="Custom frame color" type="color" value={customFrameColor} onChange={(e) => setCustomFrameColor(e.target.value)}/>}<div className="saved-layout-tools"><label className="field-label" htmlFor="layout-name-save-window">SAVE AS REUSABLE TEMPLATE</label><div className="saved-layout-name-row"><input id="layout-name-save-window" className="text-input" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="My event layout"/><button className="upload-button" onClick={saveCustomLayout}>Save layout</button></div><div className="saved-layout-load-row"><select className="text-input" value={selectedSavedLayout} onChange={(event) => loadCustomLayout(event.target.value)}><option value="">Load saved layout…</option>{savedLayouts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.orientation || 'portrait'}</option>)}</select><button className="clear-design" disabled={!selectedSavedLayout} onClick={deleteCustomLayout}><Trash2 size={14}/></button></div><button className="upload-button" onClick={() => setSelectedSavedLayout('')}>Use current designer layout</button></div><div className="upload-designs"><div className="upload-design-row"><div><strong>Background artwork</strong><small>{backgroundImage ? 'Custom background loaded' : 'Upload background image'}</small></div><label className="upload-button" htmlFor="background-upload-window">{backgroundImage ? 'Change' : 'Upload'}<input id="background-upload-window" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setBackgroundImage)}/></label>{backgroundImage && <button className="clear-design" onClick={() => setBackgroundImage('')}><X size={14}/></button>}</div>{backgroundImage && <div className="overlay-controls"><strong>Background sizing</strong><div className="dimension-input-row"><label>Width (in)<input type="number" min="0.1" step="0.1" value={(printWidthIn * backgroundRect.w / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, w: Math.max(1, Number(e.target.value) / printWidthIn * 100 || 1) }))}/></label><label>Height (in)<input type="number" min="0.1" step="0.1" value={(printHeightIn * backgroundRect.h / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, h: Math.max(1, Number(e.target.value) / printHeightIn * 100 || 1) }))}/></label></div><div className="dimension-input-row"><label>X %<input type="number" value={Math.round(backgroundRect.x)} onChange={(e) => setBackgroundRect((r) => ({ ...r, x: Number(e.target.value) || 0 }))}/></label><label>Y %<input type="number" value={Math.round(backgroundRect.y)} onChange={(e) => setBackgroundRect((r) => ({ ...r, y: Number(e.target.value) || 0 }))}/></label></div><button className="upload-button" onClick={() => setBackgroundRect({ x: 0, y: 0, w: 100, h: 100 })}>Scale to layout</button></div>}{backgroundImage && <div className="overlay-controls"><strong>Background sizing</strong><div className="dimension-input-row"><label>Width (in)<input type="number" min="0.1" step="0.1" value={(printWidthIn * backgroundRect.w / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, w: Math.max(1, Number(e.target.value) / printWidthIn * 100 || 1) }))}/></label><label>Height (in)<input type="number" min="0.1" step="0.1" value={(printHeightIn * backgroundRect.h / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, h: Math.max(1, Number(e.target.value) / printHeightIn * 100 || 1) }))}/></label></div><button className="upload-button" onClick={() => setBackgroundRect({ x: 0, y: 0, w: 100, h: 100 })}>Scale to layout</button></div>}<div className="upload-design-row"><div><strong>Transparent photo frame</strong><small>{photoFrameImage ? 'Frame loaded' : 'Upload transparent PNG overlay'}</small></div><label className="upload-button" htmlFor="frame-upload-window">{photoFrameImage ? 'Change' : 'Upload'}<input id="frame-upload-window" type="file" accept="image/png,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setPhotoFrameImage)}/></label>{photoFrameImage && <button className="clear-design" onClick={() => setPhotoFrameImage('')}><X size={14}/></button>}</div><div className="upload-design-row"><div><strong>Additional frame layers</strong><small>{frameOverlays.length} custom overlay(s)</small></div><label className="upload-button" htmlFor="frame-upload-multi-window">Add frame<input id="frame-upload-multi-window" type="file" accept="image/png,image/webp" onChange={(event) => { addFrameOverlay(event.target.files?.[0]); event.target.value = ''; }}/></label></div></div>{frameOverlays.length > 0 && <div className="overlay-controls"><label className="field-label">SELECT FRAME OVERLAY</label><select className="text-input" value={selectedOverlayId} onChange={(e) => setSelectedOverlayId(e.target.value)}>{frameOverlays.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{selectedOverlay && <><label className="field-label">APPLY TO</label><select className="text-input" value={selectedOverlay.target} onChange={(e) => updateOverlay('target', e.target.value)}><option value="whole">Whole layout</option><option value="holder">Photo holder</option></select><div className="dimension-input-row">{['x','y','w','h'].map((key) => <label key={key}>{key.toUpperCase()} %<input type="number" min="0" max="300" value={Math.round(selectedOverlay[key])} onChange={(e) => updateOverlay(key, Number(e.target.value) || 0)}/></label>)}</div><button className="clear-design" onClick={() => { setFrameOverlays((items) => items.filter((item) => item.id !== selectedOverlayId)); setSelectedOverlayId(''); }}>Remove selected frame</button></>}</div>}<div className="designer-actions"><button className="upload-button" onClick={addPhotoHolder}>＋ Add holder</button><button className="upload-button" onClick={saveCustomLayout}>Save layout</button></div></section><section className="panel layout-window-canvas-panel"><div className="panel-heading"><div><div className="eyebrow">LIVE PREVIEW</div><h2>Arrange photo holders</h2></div><span className="session-pill">{holders.length} HOLDERS</span></div><div className="designer-actions guide-actions"><label className="guide-toggle"><input type="checkbox" checked={showRulers} onChange={(e) => setShowRulers(e.target.checked)}/> Show ruler / center guides</label><button className="upload-button" onClick={autoAlignHolders}>Auto-align holders</button></div><div className="layout-window-canvas-stage"><div className={`layout-editor layout-editor-large ${showRulers ? 'show-guides' : ''}`} ref={designCanvasRef} style={{ aspectRatio: `${printWidthIn} / ${printHeightIn}`, width: printWidthIn >= printHeightIn ? 'min(82vw, 95vh)' : 'min(40vh, 42vw)', maxWidth: '100%', backgroundColor: frameMode === 'none' ? 'transparent' : frame.background, backgroundImage: 'none', '--holder-color': frame.color, '--guide-color': customFrameColor }}>{backgroundImage && <img className="designer-background-art" src={backgroundImage} alt="Background artwork" onPointerDown={(event) => startArtworkDrag(event, 'background')} style={{ left: `${backgroundRect.x}%`, top: `${backgroundRect.y}%`, width: `${backgroundRect.w}%`, height: `${backgroundRect.h}%` }}/>} {backgroundImage && <button className="artwork-resize-grip background-resize-grip" style={{ left: `${backgroundRect.x + backgroundRect.w}%`, top: `${backgroundRect.y + backgroundRect.h}%` }} onPointerDown={(event) => startArtworkDrag(event, 'background', null, 'resize')} aria-label="Resize background artwork"/>} {holders.map((holder, index) => <button key={holder.id} className={`layout-holder ${selectedHolderId === holder.id ? 'selected' : ''}`} style={{ left: `${holder.x}%`, top: `${holder.y}%`, width: `${holder.w}%`, height: `${holder.h}%`, '--holder-color': frameMode === 'none' ? customFrameColor : frame.color }} onPointerDown={(event) => startHolderDrag(event, holder)} title={`Drag photo holder ${index + 1}`}><span>{index + 1}</span><small>PHOTO</small></button>)} {frameOverlays.map((item) => <img key={item.id} className={`designer-frame-art ${selectedOverlayId === item.id ? 'selected' : ''}`} src={item.src} alt={item.name} onPointerDown={(event) => startArtworkDrag(event, 'overlay', item)} style={{ left: `${item.x}%`, top: `${item.y}%`, width: `${item.w}%`, height: `${item.h}%` }}/>) } {selectedOverlay && <button className="artwork-resize-grip" style={{ left: `${selectedOverlay.x + selectedOverlay.w}%`, top: `${selectedOverlay.y + selectedOverlay.h}%` }} onPointerDown={(event) => startArtworkDrag(event, 'overlay', selectedOverlay, 'resize')} aria-label="Resize selected frame"/>}<div className="layout-caption-preview">{label || 'EVENT CAPTION'}</div></div></div><div className="layout-window-dimensions"><div><label className="field-label" htmlFor="holder-width-window">SELECTED HOLDER WIDTH (%)</label><input id="holder-width-window" type="number" min="12" max="100" value={Math.round(holders.find((item) => item.id === selectedHolderId)?.w || 60)} onChange={(event) => updateSelectedHolder('w', Math.max(12, Math.min(100, Number(event.target.value) || 12)))}/><input type="range" min="12" max="100" value={holders.find((item) => item.id === selectedHolderId)?.w || 60} onChange={(event) => updateSelectedHolder('w', Number(event.target.value))}/></div><div><label className="field-label" htmlFor="holder-height-window">SELECTED HOLDER HEIGHT (%)</label><input id="holder-height-window" type="number" min="8" max="55" value={Math.round(holders.find((item) => item.id === selectedHolderId)?.h || 20)} onChange={(event) => updateSelectedHolder('h', Math.max(8, Math.min(55, Number(event.target.value) || 8)))}/><input type="range" min="8" max="55" value={holders.find((item) => item.id === selectedHolderId)?.h || 20} onChange={(event) => updateSelectedHolder('h', Number(event.target.value))}/></div><button className="clear-design" onClick={removePhotoHolder} title="Remove selected holder"><Trash2 size={15}/></button></div><p className="design-help">Drag a holder to position it. Enter exact width and height percentages or use the sliders. Your changes update the main window automatically.</p></section></div></div>;
 
   return <div className="app-shell">
     <header className="topbar">
@@ -473,14 +667,15 @@ export default function App() {
           </div>
           <div className="print-dimensions"><label>PRINT WIDTH (IN)<input type="number" min="1" max="24" step="0.1" value={printWidthIn} onChange={(e) => setPrintWidthIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>PRINT HEIGHT (IN)<input type="number" min="1" max="24" step="0.1" value={printHeightIn} onChange={(e) => setPrintHeightIn(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}/></label><label>OUTPUT DPI<select value={printDpi} onChange={(e) => setPrintDpi(Number(e.target.value))}><option value="150">150</option><option value="200">200</option><option value="300">300</option><option value="600">600</option></select></label></div>
           <div className="saved-layout-tools">
+            <label className="field-label" htmlFor="layout-type">LAYOUT TYPE</label><select id="layout-type" className="text-input" value={layoutType} onChange={(e) => setLayoutType(e.target.value)}><option value="single">Single-frame layout</option><option value="multi">Multi-frame layout</option></select>
             <label className="field-label" htmlFor="layout-name">LAYOUT TEMPLATE NAME</label>
             <div className="saved-layout-name-row"><input id="layout-name" className="text-input" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Wedding booth layout"/><button className="upload-button" onClick={saveCustomLayout}>Save layout</button></div>
-            <div className="saved-layout-load-row"><select className="text-input" value={selectedSavedLayout} onChange={(event) => loadCustomLayout(event.target.value)}><option value="">Load saved layout…</option>{savedLayouts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.orientation || 'portrait'}</option>)}</select><button className="clear-design" disabled={!selectedSavedLayout} onClick={deleteCustomLayout} title="Delete selected saved layout"><Trash2 size={14}/></button></div>
-            <small className="design-help">Layouts are saved on this computer, including uploaded background and frame artwork.</small>
+            <div className="saved-layout-load-row"><select className="text-input" value={selectedSavedLayout} onChange={(event) => loadCustomLayout(event.target.value)}><option value="">Load saved layout…</option>{savedLayouts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.orientation || 'portrait'}</option>)}</select><button className="clear-design" disabled={!selectedSavedLayout} onClick={deleteCustomLayout} title="Delete selected saved layout"><Trash2 size={14}/></button></div><button className="upload-button" onClick={() => setSelectedSavedLayout('')}>Use current designer layout</button>
+            <small className="design-help">Layouts are saved on this computer, including uploaded background and frame artwork. Choose a saved layout or use your current unsaved design when re-rendering old sessions.</small>
           </div>
-          <div className="designer-actions guide-actions"><label className="guide-toggle"><input type="checkbox" checked={showRulers} onChange={(e) => setShowRulers(e.target.checked)}/> Show ruler / center guides</label><button className="upload-button" onClick={autoAlignHolders}>Auto-align holders</button></div><div className="layout-editor-wrap"><div className={`layout-editor ${showRulers ? 'show-guides' : ''}`} ref={designCanvasRef} style={{ aspectRatio: `${printWidthIn} / ${printHeightIn}`, width: printWidthIn >= printHeightIn ? '100%' : 'min(100%, 260px)', maxWidth: printWidthIn >= printHeightIn ? '390px' : '260px', backgroundColor: frameMode === 'none' ? 'transparent' : frame.background, backgroundImage: backgroundImage ? `url(${backgroundImage})` : 'none', '--holder-color': frame.color, '--guide-color': customFrameColor }}>
+          <div className="designer-actions guide-actions"><label className="guide-toggle"><input type="checkbox" checked={showRulers} onChange={(e) => setShowRulers(e.target.checked)}/> Show ruler / center guides</label><button className="upload-button" onClick={autoAlignHolders}>Auto-align holders</button></div><div className="layout-editor-wrap"><div className={`layout-editor ${showRulers ? 'show-guides' : ''}`} ref={designCanvasRef} style={{ aspectRatio: `${printWidthIn} / ${printHeightIn}`, width: printWidthIn >= printHeightIn ? '100%' : 'min(100%, 260px)', maxWidth: printWidthIn >= printHeightIn ? '390px' : '260px', backgroundColor: frameMode === 'none' ? 'transparent' : frame.background, backgroundImage: 'none', '--holder-color': frame.color, '--guide-color': customFrameColor }}>
 
-            {holders.map((holder, index) => <button key={holder.id} className={`layout-holder ${selectedHolderId === holder.id ? 'selected' : ''}`} style={{ left: `${holder.x}%`, top: `${holder.y}%`, width: `${holder.w}%`, height: `${holder.h}%`, '--holder-color': frameMode === 'none' ? customFrameColor : frame.color }} onPointerDown={(event) => startHolderDrag(event, holder)} title={`Drag photo holder ${index + 1}`}><span>{index + 1}</span><small>PHOTO</small></button>)}
+            {backgroundImage && <img className="designer-background-art" src={backgroundImage} alt="Background artwork" onPointerDown={(event) => startArtworkDrag(event, 'background')} style={{ left: `${backgroundRect.x}%`, top: `${backgroundRect.y}%`, width: `${backgroundRect.w}%`, height: `${backgroundRect.h}%` }}/>} {backgroundImage && <button className="artwork-resize-grip background-resize-grip" style={{ left: `${backgroundRect.x + backgroundRect.w}%`, top: `${backgroundRect.y + backgroundRect.h}%` }} onPointerDown={(event) => startArtworkDrag(event, 'background', null, 'resize')} aria-label="Resize background artwork"/>} {holders.map((holder, index) => <button key={holder.id} className={`layout-holder ${selectedHolderId === holder.id ? 'selected' : ''}`} style={{ left: `${holder.x}%`, top: `${holder.y}%`, width: `${holder.w}%`, height: `${holder.h}%`, '--holder-color': frameMode === 'none' ? customFrameColor : frame.color }} onPointerDown={(event) => startHolderDrag(event, holder)} title={`Drag photo holder ${index + 1}`}><span>{index + 1}</span><small>PHOTO</small></button>)} {frameOverlays.map((item) => <img key={item.id} className={`designer-frame-art ${selectedOverlayId === item.id ? 'selected' : ''}`} src={item.src} alt={item.name} onPointerDown={(event) => startArtworkDrag(event, 'overlay', item)} style={{ left: `${item.x}%`, top: `${item.y}%`, width: `${item.w}%`, height: `${item.h}%` }}/>) } {selectedOverlay && <button className="artwork-resize-grip" style={{ left: `${selectedOverlay.x + selectedOverlay.w}%`, top: `${selectedOverlay.y + selectedOverlay.h}%` }} onPointerDown={(event) => startArtworkDrag(event, 'overlay', selectedOverlay, 'resize')} aria-label="Resize selected frame"/>}
             <div className="layout-caption-preview">{label || 'EVENT CAPTION'}</div>
           </div></div>
           <div className="holder-tools"><div className="holder-tools-heading"><strong>Selected holder #{Math.max(1, holders.findIndex((item) => item.id === selectedHolderId) + 1)}</strong><button className="clear-design" onClick={removePhotoHolder} title="Remove selected holder"><Trash2 size={14}/></button></div>
@@ -492,9 +687,13 @@ export default function App() {
           <p className="design-help">The number of photo holders controls how many photos the booth captures. Overlap holders for creative collages, or arrange them as a strip, grid, diagonal, or any custom composition.</p>
           <div className="upload-designs">
             <div className="upload-design-row"><div><strong>Background artwork</strong><small>{backgroundImage ? 'Custom background loaded' : 'Upload a JPG or PNG behind the strip'}</small></div><label className="upload-button" htmlFor="background-upload"><FolderOpen size={14}/> {backgroundImage ? 'Change' : 'Upload'}<input id="background-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setBackgroundImage)}/></label>{backgroundImage && <button className="clear-design" onClick={() => setBackgroundImage('')} title="Remove background"><X size={14}/></button>}</div>
+            {backgroundImage && <div className="overlay-controls"><strong>Background size & position</strong><div className="dimension-input-row"><label>Width % <input type="number" min="1" max="300" value={Math.round(backgroundRect.w)} onChange={(e) => setBackgroundRect((r) => ({ ...r, w: Math.max(1, Number(e.target.value) || 1) }))}/></label><label>Height % <input type="number" min="1" max="300" value={Math.round(backgroundRect.h)} onChange={(e) => setBackgroundRect((r) => ({ ...r, h: Math.max(1, Number(e.target.value) || 1) }))}/></label></div><div className="dimension-input-row"><label>Width (in) <input type="number" min="0.1" step="0.1" value={(printWidthIn * backgroundRect.w / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, w: Math.max(1, Number(e.target.value) / printWidthIn * 100 || 1) }))}/></label><label>Height (in) <input type="number" min="0.1" step="0.1" value={(printHeightIn * backgroundRect.h / 100).toFixed(1)} onChange={(e) => setBackgroundRect((r) => ({ ...r, h: Math.max(1, Number(e.target.value) / printHeightIn * 100 || 1) }))}/></label></div><div className="dimension-input-row"><label>X % <input type="number" value={Math.round(backgroundRect.x)} onChange={(e) => setBackgroundRect((r) => ({ ...r, x: Number(e.target.value) || 0 }))}/></label><label>Y % <input type="number" value={Math.round(backgroundRect.y)} onChange={(e) => setBackgroundRect((r) => ({ ...r, y: Number(e.target.value) || 0 }))}/></label></div><button className="upload-button" onClick={() => setBackgroundRect({ x: 0, y: 0, w: 100, h: 100 })}>Scale to layout</button></div>}
+
             <div className="upload-design-row"><div><strong>Photo frame overlay</strong><small>{photoFrameImage ? 'Transparent frame loaded' : 'Upload a transparent PNG frame'}</small></div><label className="upload-button" htmlFor="frame-upload"><FolderOpen size={14}/> {photoFrameImage ? 'Change' : 'Upload'}<input id="frame-upload" type="file" accept="image/png,image/webp" onChange={(event) => readImageFile(event.target.files?.[0], setPhotoFrameImage)}/></label>{photoFrameImage && <button className="clear-design" onClick={() => setPhotoFrameImage('')} title="Remove frame"><X size={14}/></button>}</div>
-            <p className="design-help">Use a transparent PNG for frames so the photo shows through. Uploaded designs are applied to new strips and phone-camera sessions.</p>
-          </div>
+            <div className="upload-design-row"><div><strong>Additional frame overlays</strong><small>{frameOverlays.length} custom frame(s) added</small></div><label className="upload-button" htmlFor="multi-frame-upload"><FolderOpen size={14}/> Add frame<input id="multi-frame-upload" type="file" accept="image/png,image/webp" onChange={(event) => { addFrameOverlay(event.target.files?.[0]); event.target.value = ''; }}/></label></div>
+            {frameOverlays.length > 0 && <div className="overlay-controls"><label className="field-label">SELECT FRAME OVERLAY</label><select className="text-input" value={selectedOverlayId} onChange={(e) => setSelectedOverlayId(e.target.value)}>{frameOverlays.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{selectedOverlay && <><label className="field-label">APPLY TO</label><select className="text-input" value={selectedOverlay.target} onChange={(e) => updateOverlay('target', e.target.value)}><option value="whole">Whole layout</option><option value="holder">Photo holder</option></select>{selectedOverlay.target === 'holder' && <select className="text-input" value={selectedOverlay.holderId} onChange={(e) => updateOverlay('holderId', Number(e.target.value))}>{holders.map((h, i) => <option key={h.id} value={h.id}>Photo holder {i + 1}</option>)}</select>}<div className="dimension-input-row">{['x','y','w','h'].map((key) => <label key={key}>{key.toUpperCase()} %<input type="number" min="0" max="300" value={Math.round(selectedOverlay[key])} onChange={(e) => updateOverlay(key, Number(e.target.value) || 0)}/></label>)}</div><button className="clear-design" onClick={() => { setFrameOverlays((items) => items.filter((item) => item.id !== selectedOverlayId)); setSelectedOverlayId(''); }}>Remove selected frame</button></>}</div>}
+
+        </div>
         </div>
         <div className="panel camera-panel"><div className="panel-heading"><div><div className="eyebrow">HARDWARE</div><h2>Camera setup</h2></div><Camera size={17} className="muted-icon"/></div>
           <label className="field-label" htmlFor="camera-select">VIDEO INPUT</label><div className="select-wrap"><select id="camera-select" value={deviceId} onChange={(event) => { setDeviceId(event.target.value); if (cameraState === 'live') startCamera(event.target.value); }}><option value="">Default camera</option>{devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}</select><ChevronDown size={15}/></div>
@@ -506,7 +705,7 @@ export default function App() {
           {result ? <><div className="result-preview"><img src={result} alt="Latest photo strip"/></div><div className="raw-photo-list">{rawPhotos.map((photo, index) => <div className="raw-photo-item" key={index}><img src={photo} alt={`Raw capture ${index + 1}`}/><button className="secondary-button" onClick={() => savePhoto(photo, `boothforge-raw-${index + 1}-${Date.now()}.png`)}><Download size={13}/> Raw {index + 1}</button></div>)}</div><div className="output-actions"><button className="primary-button small" onClick={() => savePhoto(result, `boothforge-framed-${Date.now()}.png`)}><Download size={15}/> Save framed PNG</button><button className="secondary-button" onClick={() => saveRawPhotos()}><Images size={15}/> Download raw photos ({rawPhotos.length})</button><button className="print-button" onClick={() => printPhoto()}><Printer size={15}/> Print</button></div>{guestUrl && <div className="guest-share"><div className="qr-tile guest-qr"><QRCodeSVG value={guestUrl} size={108} bgColor="#ffffff" fgColor="#171320" level="M" includeMargin/></div><div><strong>Guest download QR</strong><p>Guests scan this code on the same Wi-Fi to view and download this photo.</p><button className="secondary-button" onClick={() => navigator.clipboard?.writeText(guestUrl)}><QrCode size={14}/> Copy guest link</button></div></div>}</> : <div className="empty-result"><div className="empty-stack"><div></div><div></div><div></div></div><strong>No finished strip yet</strong><span>Complete a photo session to see your layout here.</span></div>}
           {lastSaved && <button className="saved-path" onClick={() => window.boothAPI?.openFolder(lastSaved.substring(0, lastSaved.lastIndexOf('\\')))}><FolderOpen size={13}/> Open saved folder</button>}
         </div>
-        {gallery.length > 0 && <div className="panel gallery-panel"><div className="panel-heading"><div><div className="eyebrow">RECENT</div><h2>Session gallery</h2></div><button className="clear-button" onClick={() => setGallery([])} title="Clear session gallery"><Trash2 size={14}/></button></div><div className="gallery-list">{gallery.map((item) => <button className="gallery-item" key={item.id} onClick={() => { setResult(item.image); setRawPhotos(item.rawPhotos || []); }}><img src={item.image} alt="Previous session"/><span>{item.date}</span><ChevronDown size={14}/></button>)}</div></div>}
+        {gallery.length > 0 && <div className="panel gallery-panel"><div className="panel-heading"><div><div className="eyebrow">SESSION ARCHIVE</div><h2>Session gallery · {gallery.length}</h2></div><button className="clear-button" onClick={() => { setGallery([]); setSelectedSessionIds([]); }} title="Clear session gallery"><Trash2 size={14}/></button></div><div className="bulk-print-controls"><strong>Bulk print selected sessions</strong><div className="dimension-input-row"><label>Sheet width (in)<input type="number" min="2" max="24" step="0.1" value={sheetWidthIn} onChange={(e) => setSheetWidthIn(Math.max(2, Number(e.target.value) || 2))}/></label><label>Sheet height (in)<input type="number" min="2" max="24" step="0.1" value={sheetHeightIn} onChange={(e) => setSheetHeightIn(Math.max(2, Number(e.target.value) || 2))}/></label></div><div className="dimension-input-row"><label>Margin (in)<input type="number" min="0" max="2" step="0.05" value={sheetMarginIn} onChange={(e) => setSheetMarginIn(Math.max(0, Number(e.target.value) || 0))}/></label><label>Gap (in)<input type="number" min="0" max="1" step="0.02" value={sheetGapIn} onChange={(e) => setSheetGapIn(Math.max(0, Number(e.target.value) || 0))}/></label></div><button className="print-button" disabled={!selectedSessionIds.length} onClick={printBulkSheet}><Printer size={14}/> Print {selectedSessionIds.length} selected on one sheet</button><small className="design-help">The selected saved layout is applied to archived sessions before arranging them on the sheet. Sessions need their original photos to be re-rendered.</small></div><div className="gallery-list">{gallery.map((item) => <div className="gallery-item archived-session" key={item.id}><input type="checkbox" aria-label={`Select session ${item.date}`} checked={selectedSessionIds.includes(item.id)} onChange={() => toggleSessionSelection(item.id)}/><button className="gallery-thumb-button" onClick={() => { setResult(item.image); setRawPhotos(item.rawPhotos || []); }}><img src={item.image} alt="Previous session"/></button><span>{item.date}<small>{item.rawPhotos?.length || 0} originals</small></span><button className="clear-design" onClick={async () => { const rendered = await reRenderSession(item); if (rendered) setResult(rendered.image); }} disabled={!item.rawPhotos?.length} title="Re-render with selected layout">Re-layout</button></div>)}</div></div>}
       </aside>
     </main>
     {showSettings && <div className="modal-backdrop" onClick={() => setShowSettings(false)}><div className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="modal-title"><div><div className="eyebrow">PREFERENCES</div><h2>Studio settings</h2></div><button className="icon-button" onClick={() => setShowSettings(false)}><X size={17}/></button></div><label className="field-label" htmlFor="countdown-select">COUNTDOWN LENGTH</label><div className="select-wrap"><select id="countdown-select" value={countdown} onChange={(event) => setCountdown(Number(event.target.value))}><option value={3}>3 seconds</option><option value={5}>5 seconds</option><option value={10}>10 seconds</option></select><ChevronDown size={15}/></div><div className="guest-display-settings"><div className="panel-heading"><div><div className="eyebrow">SECOND SCREEN</div><h2>Guest display</h2></div><Monitor size={17} className="muted-icon"/></div><label className="auto-print-setting"><input type="checkbox" checked={guestDisplayEnabled} onChange={(event) => setGuestDisplayEnabled(event.target.checked)}/><span><strong>Open guest display when a session starts</strong><small>Automatically uses a detected second monitor when available.</small></span></label><label className="field-label" htmlFor="guest-display-select">DISPLAY TO USE</label><div className="select-wrap"><select id="guest-display-select" value={guestDisplayId} onChange={(event) => setGuestDisplayId(event.target.value)}><option value="">Automatically choose second monitor</option>{availableDisplays.map((display) => <option key={display.id} value={String(display.id)}>{display.label}{display.isPrimary ? ' (main display)' : ''}</option>)}</select><ChevronDown size={15}/></div><div className="camera-actions"><button className="secondary-button" onClick={() => { if (availableDisplays.length < 2 && !guestDisplayId) { setGuestDisplayStatus('Connect a second monitor first'); return; } window.boothAPI?.openGuestDisplay?.(guestDisplayId); setGuestDisplayStatus('Guest display opened'); }}><ExternalLink size={14}/> Open guest display now</button><button className="secondary-button" onClick={async () => { const items = await window.boothAPI?.getDisplays?.(); setAvailableDisplays(items || []); setGuestDisplayStatus('Display list refreshed'); }}><RefreshCw size={14}/> Refresh</button></div><p className="design-help">{availableDisplays.length > 1 ? `${availableDisplays.length} displays detected. ` : 'No second monitor detected yet. '} {guestDisplayStatus}. Connect or enable another screen in Windows Display Settings.</p></div><label className="auto-print-setting"><input type="checkbox" checked={autoPrint} onChange={(event) => setAutoPrint(event.target.checked)}/><span><strong>Open print dialog after each session</strong><small>Choose printer and confirm each print in Windows.</small></span></label><div className="hardware-note settings-note"><span className="note-bullet"></span><span>The print dialog opens after each session when enabled. Select your printer and paper settings there.</span></div><button className="primary-button full" onClick={() => setShowSettings(false)}><Check size={15}/> Done</button></div></div>}

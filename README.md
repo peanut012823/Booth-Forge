@@ -156,3 +156,14 @@ After a session, the result panel offers the framed/composed PNG and each origin
 - Guest QR links now show the finished framed booth output and each original/raw capture as separate downloads. Raw images are sent with the framed output to the local sharing server.
 - The layout designer includes optional 10% ruler/grid guides with center lines, plus **Auto-align holders**, which centers holders horizontally and spaces them evenly from top to bottom.
 - Frame styling now supports the existing Midnight, Champagne, Neon Pop, and Classic presets, a custom color picker, or **No preset color / transparent**. The no-color mode omits the built-in background, border, and caption styling so uploaded artwork and transparent frame overlays are not covered by the preset treatment.
+
+## Bulk printing, session re-layouts, and artwork layers
+
+- The session archive is stored locally in IndexedDB so original captures can remain available for later re-rendering.
+- Select individual archived sessions and print them together on one sheet. Set the sheet width and height in inches, margins, and gaps; BoothForge calculates a grid that maximizes the size of the selected strips while keeping them inside the sheet.
+- Choose a saved layout before using **Re-layout** or bulk printing to render older sessions with that template. Choose **Use current designer layout** to apply the current unsaved design. Re-layout uses each session's original captures and preserves those originals.
+- Layout templates can be saved as **Single-frame** or **Multi-frame** layouts. The template stores the photo holders, print dimensions, background artwork, frame layers, and frame style.
+- Background artwork can be dragged on the design canvas, resized with its corner handle, sized by inches, or reset with **Scale to layout**.
+- Add multiple transparent PNG frame layers. Each layer can cover the whole layout or be fitted to a selected photo holder, then moved or resized on the canvas. Numeric X/Y/width/height controls are also available.
+
+Bulk print sheets are sent through the Windows print dialog at the sheet dimensions you specify. For best print quality, use source layouts with suitable DPI and confirm the paper size in the printer dialog.
