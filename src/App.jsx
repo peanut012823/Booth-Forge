@@ -207,13 +207,18 @@ export default function App() {
     const request = indexedDB.open('boothforge-archive', 1);
     request.onsuccess = () => { const db = request.result; const tx = db.transaction('sessions', 'readwrite'); tx.objectStore('sessions').put({ key: 'all', items: gallery }); tx.oncomplete = () => db.close(); tx.onerror = () => db.close(); };
   }, [gallery, archiveReady, isLayoutEditor, isGuestDisplay]);
+  useEffect(() => {
+    if (isLayoutEditor || isGuestDisplay) return;
+    window.boothAPI?.publishSessions?.(gallery).catch?.(() => {});
+  }, [gallery, isLayoutEditor, isGuestDisplay]);
 
 
   useEffect(() => {
     if (isGuestDisplay) return;
-    let raf = 0, cancelled = false;
-    const publish = () => {
+    let raf = 0, cancelled = false, lastSent = 0;
+    const publish = (timestamp = 0) => {
       if (cancelled) return;
+      const shouldSend = timestamp - lastSent >= 110 || timestamp === 0;
       let liveImage = cameraState === 'phone-live' ? phoneFrame : '';
       if (!liveImage && cameraState === 'live' && videoRef.current?.videoWidth) {
         try {
@@ -224,7 +229,10 @@ export default function App() {
           liveImage = canvas.toDataURL('image/jpeg', 0.68);
         } catch {}
       }
-      window.boothAPI?.updateGuestDisplay?.({ mode: capturing ? 'session' : result ? 'result' : 'preview', image: result || liveImage, caption: label, count: count === 'SMILE' ? 'SMILE!' : count, total: sessionShots, status: cameraState });
+      if (shouldSend) {
+        lastSent = timestamp;
+        window.boothAPI?.updateGuestDisplay?.({ mode: capturing ? 'session' : result ? 'result' : 'preview', image: result || liveImage, caption: label, count: count === 'SMILE' ? 'SMILE!' : count, total: sessionShots, status: cameraState });
+      }
       if (cameraState === 'live' || cameraState === 'phone-live') raf = window.requestAnimationFrame(publish);
     };
     publish();
