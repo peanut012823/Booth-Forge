@@ -91,3 +91,15 @@
 .gallery-thumb-button { padding: 0; border: 0; background: transparent; cursor: pointer; }
 .archived-session > span { min-width: 0; display: grid; gap: 3px; }
 .archived-session > span small { color: #928c9d; font-size: 10px; }
+
+/* Guest screen uses a widescreen landscape composition on the secondary monitor. */
+.guest-display-screen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-rows:auto minmax(0,1fr) auto;align-items:center;justify-items:center;gap:2vh 3vw;padding:4vh 5vw;text-align:center}
+.guest-display-brand,.guest-display-event{grid-column:1/-1}
+.guest-display-live{width:min(58vw,75vh);height:min(66vh,70vw);object-fit:contain;max-width:100%;max-height:100%}
+.guest-display-prompt{font-size:clamp(34px,6vw,110px)}
+.guest-display-progress{grid-column:1/-1}
+.guest-display-result{grid-column:1/-1;max-width:90vw;max-height:82vh;object-fit:contain}
+.print-preview-modal{width:min(760px,96vw);max-height:94vh;overflow:auto}
+.print-preview-sheet{min-height:280px;max-height:62vh;display:grid;place-items:center;background:#101116;border:1px solid #393542;border-radius:12px;padding:14px}
+.print-preview-sheet img{max-width:100%;max-height:58vh;object-fit:contain;box-shadow:0 8px 35px #0009}
+@media(max-aspect-ratio:1/1){.guest-display-screen{display:flex;flex-direction:column}.guest-display-live{width:min(88vw,60vh);height:min(50vh,85vw)}}
