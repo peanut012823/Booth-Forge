@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('boothAPI', {
   openLayoutDesigner: () => ipcRenderer.invoke('booth:open-layout-designer'),
   onGuestDisplayUpdate: (callback) => { const listener = (_event, state) => callback(state); ipcRenderer.on('booth:guest-display-update', listener); return () => ipcRenderer.removeListener('booth:guest-display-update', listener); },
   publishPhoto: (payload) => ipcRenderer.invoke('booth:publish-photo', payload),
+  publishSessions: (sessions) => ipcRenderer.invoke('booth:publish-sessions', sessions),
   onPhoneFrame: (callback) => {
     const listener = (_event, dataUrl) => callback(dataUrl);
     ipcRenderer.on('booth:phone-frame', listener);
