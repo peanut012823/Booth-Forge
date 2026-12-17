@@ -80,7 +80,7 @@ async function startLanServer() {
       return res.end(sessionStationPage());
     }
     if (req.method === 'GET' && url.pathname === '/api/sessions') {
-      return sendJson(res, 200, { sessions: [...sharedSessions.values()].map(({ id, date, image, rawPhotos }) => ({ id, date, image, rawCount: (rawPhotos || []).length })) });
+      return sendJson(res, 200, { sessions: [...sharedSessions.values()].map(({ id, date, image, stationImage, rawPhotos }) => ({ id, date, image: stationImage || image, rawCount: (rawPhotos || []).length })) });
     }
     const stationSessionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)$/);
     if (req.method === 'GET' && stationSessionMatch) {
@@ -96,7 +96,7 @@ async function startLanServer() {
           if (!session) return sendJson(res, 404, { error: 'Session not found.' });
           const parsed = JSON.parse(body);
           if (typeof parsed.image !== 'string' || !/^data:image\/png;base64,/.test(parsed.image)) return sendJson(res, 400, { error: 'Invalid rendered image.' });
-          session.image = parsed.image;
+          session.stationImage = parsed.image;
           session.remoteLayout = String(parsed.layout || 'Remote custom layout').slice(0, 80);
           session.remoteEditedAt = new Date().toISOString();
           sharedSessions.set(String(session.id), session);
@@ -256,7 +256,7 @@ ipcMain.handle('booth:update-guest-display', async (_event, state) => { guestDis
 ipcMain.handle('booth:open-layout-designer', async () => { createLayoutDesigner(); return { success: true }; });
 
 ipcMain.handle('booth:get-network-info', async () => ({ phoneUrl: `https://${getLanAddress()}:${LAN_PORT}/phone`, stationUrl: `https://${getLanAddress()}:${LAN_PORT}/station`, ip: getLanAddress(), port: LAN_PORT }));
-ipcMain.handle('booth:publish-sessions', async (_event, sessions = []) => { sharedSessions.clear(); for (const session of (Array.isArray(sessions) ? sessions : []).slice(0, 100)) { if (session && (typeof session.id === 'string' || typeof session.id === 'number') && typeof session.image === 'string') sharedSessions.set(String(session.id), session); } return { count: sharedSessions.size }; });
+ipcMain.handle('booth:publish-sessions', async (_event, sessions = []) => { sharedSessions.clear(); for (const session of (Array.isArray(sessions) ? sessions : []).slice(0, 100)) { if (session && (typeof session.id === 'string' || typeof session.id === 'number') && typeof session.image === 'string') { const prior = sharedSessions.get(String(session.id)); sharedSessions.set(String(session.id), { ...session, stationImage: prior?.stationImage || session.stationImage || '', remoteLayout: prior?.remoteLayout || session.remoteLayout || '' }); } } return { count: sharedSessions.size }; });
 ipcMain.handle('booth:publish-photo', async (_event, { dataUrl, rawPhotos = [] }) => {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid photo data.');
   const safeRawPhotos = Array.isArray(rawPhotos) ? rawPhotos.filter((photo) => typeof photo === 'string' && /^data:image\/png;base64,/.test(photo)).slice(0, 12) : [];
