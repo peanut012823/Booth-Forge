@@ -3,6 +3,8 @@ name: Build Windows EXE Installer
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "feature/guest-print-station"
     tags:
       - "v*"
 
@@ -28,7 +30,7 @@ jobs:
       - name: Upload EXE installer
         uses: actions/upload-artifact@v4
         with:
-          name: Task-Folder-Monitor-Windows-Installer
+          name: BoothForge-Windows-Installer
           path: release/*.exe
           if-no-files-found: error
 
@@ -40,7 +42,7 @@ jobs:
       - name: Download installer artifact
         uses: actions/download-artifact@v4
         with:
-          name: Boothforge-Windows-Installer
+          name: BoothForge-Windows-Installer
           path: release
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
