@@ -467,7 +467,7 @@ export default function App() {
     let cancelled = false;
     window.boothAPI.publishPhoto({ dataUrl: result, rawPhotos }).then((published) => { if (!cancelled) setGuestUrl(published.url); }).catch(() => { if (!cancelled) setGuestUrl(''); });
     return () => { cancelled = true; };
-  }, [result]);
+  }, [result, rawPhotos]);
 
   const savePhoto = async (image = result, suggestedName = `boothforge-${Date.now()}.png`) => {
     if (!image) return;
