@@ -167,3 +167,12 @@ After a session, the result panel offers the framed/composed PNG and each origin
 - Add multiple transparent PNG frame layers. Each layer can cover the whole layout or be fitted to a selected photo holder, then moved or resized on the canvas. Numeric X/Y/width/height controls are also available.
 
 Bulk print sheets are sent through the Windows print dialog at the sheet dimensions you specify. For best print quality, use source layouts with suitable DPI and confirm the paper size in the printer dialog.
+
+ 
+## Guest display, print station, and full-frame capture update
+
+- The guest display now receives its latest state after the display window finishes loading, preventing the initial update from being lost. During a session it shows the live camera feed and countdown; after the final capture it switches to the finished output. The guest composition is designed for landscape displays.
+- Camera captures preserve the source camera aspect ratio. When composing a strip, the full photo is fitted inside each holder with letterboxing instead of center-cropping.
+- The output panel includes a print-preview step before opening the Windows print dialog. The print window is shown while the dialog opens so it is not silently printing from a hidden window.
+- A local-network **Session Station** is available at `https://<booth-PC-IP>:4318/station`. Open the URL from another device on the same trusted Wi-Fi. It lists completed sessions, offers original-photo downloads, and supports separate remote layouts (vertical strip, two-column grid, and landscape row) that can be previewed, saved as a station-side version, downloaded, and printed without changing the live capture workflow.
+- The booth PC publishes its current session archive to the local station while the app is running. The station is not an internet service; keep it on a trusted private Wi-Fi network and do not expose port 4318 to the public internet. The browser may ask you to trust the app's locally generated HTTPS certificate.
